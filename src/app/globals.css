@@ -1,0 +1,36 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* { box-sizing: border-box; }
+html, body { width: 100%; min-height: 100%; margin: 0; background: #2a5b74; }
+body { overflow-x: hidden; }
+.frame-page { min-height: 100svh; background: #2a5b74; }
+.frame-track { position: relative; height: 1200vh; background: #2a5b74; }
+.frame-stage { position: sticky; top: 0; width: 100%; height: 100vh; height: 100svh; overflow: hidden; background: #2a5b74; }
+.frame-canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.opening-title { position: absolute; z-index: 1; top: clamp(48px, 11svh, 112px); left: 50%; width: max-content; max-width: calc(100% - 32px); margin: 0; color: #fbf4e8; font-family: "Playfair Display", Georgia, serif; font-size: clamp(38px, 4vw, 64px); font-weight: 700; line-height: 1.08; text-align: center; text-shadow: 0 2px 18px rgba(17,49,61,.26); transform: translateX(-50%); pointer-events: none; }
+.opening-title span { display: block; }
+.closing-overlay-wrap { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.closing-overlay { position: relative; width: min(86vw, 48svh); aspect-ratio: 9 / 16; overflow: hidden; border: 1px solid rgba(255,229,154,.72); border-radius: clamp(28px, 6vw, 56px); background: rgba(31,21,10,.54); box-shadow: inset 0 0 0 12px rgba(255,232,158,.12), 0 14px 46px rgba(19,14,8,.16); backdrop-filter: blur(1.5px); }
+.closing-overlay::before { position: absolute; inset: 13px; border: 1px solid rgba(255,246,220,.38); border-radius: inherit; content: ""; }
+.closing-copy { position: relative; z-index: 1; display: flex; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; padding: 28px 22px; color: #fbf4e8; text-align: center; }
+.closing-copy p { text-wrap: balance; }
+.closing-blessing { margin: 0; color: #fff4dd; font: 500 clamp(10px, 2.8vw, 13px)/1.35 "Playfair Display", Georgia, serif; }
+.closing-family { margin: 6px 0 0; color: #f2e3c3; font: 400 clamp(11px, 3vw, 14px)/1.4 Georgia, serif; }
+.closing-invite { max-width: 260px; margin: 13px 0 12px; color: #fbf4e8; font: 400 clamp(11px, 2.9vw, 13px)/1.4 Georgia, serif; }
+.closing-person h2 { margin: 0; color: #f1c765; font: 700 clamp(32px, 8.8vw, 42px)/1.04 "Playfair Display", Georgia, serif; text-shadow: 0 2px 12px rgba(0,0,0,.34); }
+.closing-person p { margin: 3px 0 0; color: #fff5e1; font: 400 clamp(10px, 2.7vw, 12px)/1.35 Georgia, serif; }
+.closing-and { margin: 5px 0; color: #f1c765; font: 400 22px/1 Georgia, serif; }
+.closing-person-last h2 { font-size: clamp(32px, 8.8vw, 42px); }
+.frame-loader { position: absolute; top: 0; right: 0; left: 0; height: 2px; background: rgba(255,255,255,.18); }
+.frame-loader span { display: block; height: 100%; background: #e1bc72; transition: width 180ms linear; }
+
+@media (max-width: 700px) {
+  .opening-title { top: clamp(48px, 11svh, 90px); font-size: clamp(27px, 7.2vw, 36px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame-track { height: 100svh; }
+  .frame-stage { position: relative; }
+}

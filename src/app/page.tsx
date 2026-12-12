@@ -1,0 +1,231 @@
+"use client";
+
+import { motion, useMotionValueEvent, useReducedMotion, useScroll, useSpring, useTransform } from "framer-motion";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+const FRAME_COUNT = 180;
+const INITIAL_FRAME_COUNT = 8;
+const frameUrl = (index: number) => `/frames/ezgif-frame-${String(index + 1).padStart(3, "0")}.webp`;
+
+type PendingFrame = {
+  index: number;
+  prefetch: boolean;
+  controller?: AbortController;
+  promise: Promise<ImageBitmap | null>;
+  resolve: (bitmap: ImageBitmap | null) => void;
+};
+
+export default function HomePage() {
+  const trackRef = useRef<HTMLElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const cache = useRef(new Map<number, ImageBitmap>());
+  const pending = useRef(new Map<number, PendingFrame>());
+  const queue = useRef<PendingFrame[]>([]);
+  const activeLoads = useRef(0);
+  const currentFrame = useRef(0);
+  const reducedMotion = useReducedMotion();
+  const { scrollYProgress } = useScroll({ target: trackRef, offset: ["start start", "end end"] });
+  const scrubProgress = useSpring(scrollYProgress, { stiffness: 180, damping: 32, mass: 0.2, restDelta: 0.0005 });
+  const titleOpacity = useTransform(scrollYProgress, [0, 0.06], [1, 0]);
+  const closingOpacity = useTransform(scrubProgress, [0.985, 1], [0, 1]);
+  const closingScale = useTransform(scrubProgress, [0.985, 1], [0.72, 1]);
+  const [loaded, setLoaded] = useState(0);
+  const [ready, setReady] = useState(false);
+
+  const pumpQueue = useCallback(() => {
+    queue.current.sort((a, b) => {
+      const distanceA = Math.abs(a.index - currentFrame.current);
+      const distanceB = Math.abs(b.index - currentFrame.current);
+      if (distanceA !== distanceB) return distanceA - distanceB;
+      return Number(a.prefetch) - Number(b.prefetch);
+    });
+
+    while (activeLoads.current < 3 && queue.current.length) {
+      const item = queue.current.shift();
+      if (!item) break;
+      activeLoads.current += 1;
+      item.controller = new AbortController();
+      fetch(frameUrl(item.index), { cache: "force-cache", signal: item.controller.signal })
+        .then((response) => {
+          if (!response.ok) throw new Error(`Frame ${item.index + 1} could not load`);
+          return response.blob();
+        })
+        .then((blob) => createImageBitmap(blob))
+        .then((bitmap) => {
+          if (pending.current.get(item.index) !== item) {
+            bitmap.close();
+            return;
+          }
+          cache.current.set(item.index, bitmap);
+          while (cache.current.size > 12) {
+            const oldest = cache.current.keys().next().value;
+            if (oldest === undefined) break;
+            cache.current.get(oldest)?.close();
+            cache.current.delete(oldest);
+          }
+          item.resolve(bitmap);
+        })
+        .catch(() => item.resolve(null))
+        .finally(() => {
+          if (pending.current.get(item.index) === item) pending.current.delete(item.index);
+          activeLoads.current -= 1;
+          pumpQueue();
+        });
+    }
+  }, []);
+
+  const loadFrame = useCallback((index: number, prefetch = false) => {
+    const cached = cache.current.get(index);
+    if (cached) return Promise.resolve(cached);
+    const inFlight = pending.current.get(index);
+    if (inFlight) {
+      if (!prefetch) inFlight.prefetch = false;
+      return inFlight.promise;
+    }
+
+    let resolve!: (bitmap: ImageBitmap | null) => void;
+    const promise = new Promise<ImageBitmap | null>((done) => { resolve = done; });
+    const item: PendingFrame = { index, prefetch, promise, resolve };
+    pending.current.set(index, item);
+    queue.current.push(item);
+    pumpQueue();
+    return promise;
+  }, [pumpQueue]);
+
+  const paint = useCallback((index: number) => {
+    const canvas = canvasRef.current;
+    const bitmap = cache.current.get(index);
+    const context = canvas?.getContext("2d", { alpha: false });
+    if (!canvas || !context || !bitmap) return;
+    cache.current.delete(index);
+    cache.current.set(index, bitmap);
+
+    const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.round(window.innerWidth * ratio);
+    const height = Math.round(window.innerHeight * ratio);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+
+    const progress = index / (FRAME_COUNT - 1);
+    const start = [42, 91, 116];
+    const end = [132, 94, 48];
+    const color = start.map((value, channel) => Math.round(value + (end[channel] - value) * progress));
+    context.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]})`;
+    context.fillRect(0, 0, width, height);
+
+    const scale = Math.min(width / bitmap.width, height / bitmap.height);
+    const frameWidth = bitmap.width * scale;
+    const frameHeight = bitmap.height * scale;
+    context.drawImage(bitmap, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
+  }, []);
+
+  useMotionValueEvent(scrubProgress, "change", (progress) => {
+    if (reducedMotion) return;
+    const index = Math.min(FRAME_COUNT - 1, Math.round(progress * (FRAME_COUNT - 1)));
+    if (index === currentFrame.current) return;
+    const direction = index >= currentFrame.current ? 1 : -1;
+    currentFrame.current = index;
+    for (const [queuedIndex, item] of pending.current) {
+      if (Math.abs(queuedIndex - index) <= 8) continue;
+      pending.current.delete(queuedIndex);
+      item.controller?.abort();
+      item.resolve(null);
+    }
+    queue.current = queue.current.filter((item) => pending.current.get(item.index) === item);
+    pumpQueue();
+    if (cache.current.has(index)) paint(index);
+    else {
+      let nearestIndex = -1;
+      let nearestDistance = Infinity;
+      for (const cachedIndex of cache.current.keys()) {
+        const distance = Math.abs(cachedIndex - index);
+        if (distance < nearestDistance) {
+          nearestIndex = cachedIndex;
+          nearestDistance = distance;
+        }
+      }
+      if (nearestIndex >= 0) paint(nearestIndex);
+      void loadFrame(index).then((bitmap) => { if (bitmap && currentFrame.current === index) paint(index); });
+    }
+    for (let offset = 1; offset <= 4; offset += 1) {
+      const neighbor = index + direction * offset;
+      if (neighbor >= 0 && neighbor < FRAME_COUNT) void loadFrame(neighbor, true);
+    }
+    const behind = index - direction;
+    if (behind >= 0 && behind < FRAME_COUNT) void loadFrame(behind, true);
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    const prepare = async () => {
+      const first = await loadFrame(0);
+      if (cancelled) return;
+      if (!first) {
+        setReady(true);
+        return;
+      }
+      paint(0);
+      if (reducedMotion) {
+        const last = await loadFrame(FRAME_COUNT - 1);
+        if (!cancelled) {
+          if (last) {
+            currentFrame.current = FRAME_COUNT - 1;
+            paint(FRAME_COUNT - 1);
+          }
+          setLoaded(FRAME_COUNT);
+          setReady(true);
+        }
+        return;
+      }
+
+      setLoaded(1);
+      for (let start = 1; start < INITIAL_FRAME_COUNT && !cancelled; start += 4) {
+        const batch = Array.from({ length: Math.min(4, INITIAL_FRAME_COUNT - start) }, (_, offset) => start + offset);
+        await Promise.all(batch.map((index) => loadFrame(index)));
+        if (!cancelled) setLoaded(start + batch.length);
+      }
+      if (!cancelled) setReady(true);
+    };
+    void prepare();
+    const resize = () => paint(currentFrame.current);
+    window.addEventListener("resize", resize);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("resize", resize);
+      cache.current.forEach((bitmap) => bitmap.close());
+      cache.current.clear();
+    };
+  }, [loadFrame, paint, reducedMotion]);
+
+  return (
+    <main className="frame-page">
+      <section className="frame-track" ref={trackRef} aria-label="Temple journey">
+        <div className="frame-stage">
+          <canvas ref={canvasRef} className="frame-canvas" role="img" aria-label="A continuous journey down a temple tower and into its glowing sanctum" />
+          <motion.h1 className="opening-title" style={{ opacity: reducedMotion ? 1 : titleOpacity }}><span>Forever</span><span>begins</span><span>here</span></motion.h1>
+          <motion.div className="closing-overlay-wrap" style={{ opacity: reducedMotion ? 1 : closingOpacity }}>
+            <motion.div className="closing-overlay" style={{ scale: reducedMotion ? 1 : closingScale }}>
+              <div className="closing-copy">
+                <p className="closing-blessing">With the heavenly blessings of</p>
+                <p className="closing-family">Smt. Anuradha J Hooli<br />&amp; Shri. Jinesh T Hooli</p>
+                <p className="closing-invite">We joyfully invite you to be part of the wedding celebrations of</p>
+                <div className="closing-person">
+                  <h2>Akshay</h2>
+                  <p>son of<br />Smt. Anuradha J Hooli<br />&amp; Shri. Jinesh T Hooli</p>
+                </div>
+                <p className="closing-and">&amp;</p>
+                <div className="closing-person closing-person-last">
+                  <h2>Pallavi</h2>
+                  <p>daughter of<br />Smt. Shushila Devadiga<br />&amp; Shri Mahalinga Devadiga</p>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+          {!ready && <div className="frame-loader" aria-hidden="true"><span style={{ width: `${Math.round((loaded / INITIAL_FRAME_COUNT) * 100)}%` }} /></div>}
+        </div>
+      </section>
+    </main>
+  );
+}

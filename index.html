@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#2a5b74" />
+    <title>Temple journey</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&display=swap" rel="stylesheet" />
+    <style>
+      * { box-sizing: border-box; }
+      html, body { width: 100%; min-height: 100%; margin: 0; background: #2a5b74; }
+      body { overflow-x: hidden; }
+      .scroll-track { position: relative; height: 1200vh; background: #2a5b74; }
+      .scene { position: sticky; top: 0; width: 100%; height: 100vh; height: 100svh; overflow: hidden; background: #2a5b74; }
+      canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+      .opening-title { position: absolute; z-index: 1; top: clamp(48px,11svh,112px); left: 50%; width: max-content; max-width: calc(100% - 32px); margin: 0; color: #fbf4e8; font-family: "Playfair Display",Georgia,serif; font-size: clamp(38px,4vw,64px); font-weight: 700; line-height: 1.08; text-align: center; text-shadow: 0 2px 18px rgba(17,49,61,.26); transform: translateX(-50%); pointer-events: none; }
+      .opening-title span { display: block; }
+      .closing-overlay-wrap { position: absolute; z-index: 2; inset: 0; display: grid; place-items: center; pointer-events: none; opacity: 0; }
+      .closing-overlay { position: relative; width: min(86vw,48svh); aspect-ratio: 9 / 16; overflow: hidden; border: 1px solid rgba(255,229,154,.72); border-radius: clamp(28px,6vw,56px); background: rgba(31,21,10,.54); box-shadow: inset 0 0 0 12px rgba(255,232,158,.12),0 14px 46px rgba(19,14,8,.16); backdrop-filter: blur(1.5px); transform: scale(.72); }
+      .closing-overlay::before { position: absolute; inset: 13px; border: 1px solid rgba(255,246,220,.38); border-radius: inherit; content: ""; }
+      .closing-copy { position: relative; z-index: 1; display: flex; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; padding: 28px 22px; color: #fbf4e8; text-align: center; }
+      .closing-copy p { text-wrap: balance; }
+      .closing-blessing { margin: 0; color: #fff4dd; font: 500 clamp(10px,2.8vw,13px)/1.35 "Playfair Display",Georgia,serif; }
+      .closing-family { margin: 6px 0 0; color: #f2e3c3; font: 400 clamp(11px,3vw,14px)/1.4 Georgia,serif; }
+      .closing-invite { max-width: 260px; margin: 13px 0 12px; color: #fbf4e8; font: 400 clamp(11px,2.9vw,13px)/1.4 Georgia,serif; }
+      .closing-person h2 { margin: 0; color: #f1c765; font: 700 clamp(32px,8.8vw,42px)/1.04 "Playfair Display",Georgia,serif; text-shadow: 0 2px 12px rgba(0,0,0,.34); }
+      .closing-person p { margin: 3px 0 0; color: #fff5e1; font: 400 clamp(10px,2.7vw,12px)/1.35 Georgia,serif; }
+      .closing-and { margin: 5px 0; color: #f1c765; font: 400 22px/1 Georgia,serif; }
+      .progress { position: absolute; inset: 0 0 auto; height: 2px; background: rgba(255,255,255,.18); }
+      .progress span { display: block; width: 0; height: 100%; background: #e1bc72; transition: width 180ms linear; }
+      @media (max-width: 700px) { .opening-title { top: clamp(48px,11svh,90px); font-size: clamp(27px,7.2vw,36px); } }
+      @media (prefers-reduced-motion: reduce) {
+        .scroll-track { height: 100svh; }
+        .scene { position: relative; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <section class="scroll-track" id="scroll-track" aria-label="Temple journey animation">
+        <div class="scene">
+          <canvas id="scene-canvas" role="img" aria-label="A continuous journey down a temple tower and into its glowing sanctum"></canvas>
+          <h1 class="opening-title" id="opening-title"><span>Forever</span><span>begins</span><span>here</span></h1>
+          <div class="closing-overlay-wrap" id="closing-overlay-wrap"><div class="closing-overlay" id="closing-overlay">
+            <div class="closing-copy">
+              <p class="closing-blessing">With the heavenly blessings of</p>
+              <p class="closing-family">Smt. Anuradha J Hooli<br />&amp; Shri. Jinesh T Hooli</p>
+              <p class="closing-invite">We joyfully invite you to be part of the wedding celebrations of</p>
+              <div class="closing-person"><h2>Akshay</h2><p>son of<br />Smt. Anuradha J Hooli<br />&amp; Shri. Jinesh T Hooli</p></div>
+              <p class="closing-and">&amp;</p>
+              <div class="closing-person"><h2>Pallavi</h2><p>daughter of<br />Smt. Shushila Devadiga<br />&amp; Shri Mahalinga Devadiga</p></div>
+            </div>
+          </div></div>
+          <div class="progress" aria-hidden="true"><span id="progress-fill"></span></div>
+        </div>
+      </section>
+    </main>
+    <script>
+      (() => {
+        const frameCount = 180;
+        const initialFrameCount = 8;
+        const track = document.getElementById("scroll-track");
+        const canvas = document.getElementById("scene-canvas");
+        const context = canvas.getContext("2d", { alpha: false });
+        const progressFill = document.getElementById("progress-fill");
+        const openingTitle = document.getElementById("opening-title");
+        const closingOverlayWrap = document.getElementById("closing-overlay-wrap");
+        const closingOverlay = document.getElementById("closing-overlay");
+        const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const cache = new Map();
+        const pending = new Map();
+        const loadQueue = [];
+        let currentFrame = 0;
+        let loaded = 0;
+        let scrollQueued = false;
+        let activeLoads = 0;
+        let targetProgress = 0;
+        let displayProgress = 0;
+        let animationQueued = false;
+
+        function cacheImage(index, image) {
+          cache.delete(index);
+          cache.set(index, image);
+          while (cache.size > 12) {
+            const oldest = cache.keys().next().value;
+            cache.get(oldest)?.close?.();
+            cache.delete(oldest);
+          }
+        }
+
+        function loadImage(index, prefetch = false) {
+          if (cache.has(index)) {
+            const image = cache.get(index);
+            cache.delete(index);
+            cache.set(index, image);
+            return Promise.resolve(image);
+          }
+          const existing = pending.get(index);
+          if (existing) {
+            if (!prefetch) existing.prefetch = false;
+            return existing.promise;
+          }
+          let resolve;
+          const promise = new Promise((done) => { resolve = done; });
+          const item = { index, prefetch, promise, resolve };
+          pending.set(index, item);
+          loadQueue.push(item);
+          pumpLoads();
+          return promise;
+        }
+
+        function pumpLoads() {
+          loadQueue.sort((a, b) => {
+            const distance = Math.abs(a.index - currentFrame) - Math.abs(b.index - currentFrame);
+            return distance || Number(a.prefetch) - Number(b.prefetch);
+          });
+          while (activeLoads < 3 && loadQueue.length) {
+            const item = loadQueue.shift();
+            activeLoads += 1;
+            item.active = true;
+            let finished = false;
+            const finish = (result) => {
+              if (finished) return;
+              finished = true;
+              if (result) cacheImage(item.index, result);
+              if (pending.get(item.index) === item) pending.delete(item.index);
+              activeLoads -= 1;
+              item.resolve(result);
+              pumpLoads();
+            };
+            const path = `public/frames/ezgif-frame-${String(item.index + 1).padStart(3, "0")}.webp`;
+            const image = new Image();
+            image.decoding = "async";
+            image.onload = () => image.decode()
+              .then(() => finish(pending.get(item.index) === item ? image : null))
+              .catch(() => finish(null));
+            image.onerror = () => finish(null);
+            image.src = new URL(path, document.baseURI).href;
+          }
+        }
+
+        function paint(index) {
+          const image = cache.get(index);
+          if (!image) return;
+          cacheImage(index, image);
+          const ratio = Math.min(window.devicePixelRatio || 1, 2);
+          const width = Math.round(window.innerWidth * ratio);
+          const height = Math.round(window.innerHeight * ratio);
+          if (canvas.width !== width || canvas.height !== height) {
+            canvas.width = width;
+            canvas.height = height;
+          }
+
+          const progress = index / (frameCount - 1);
+          const start = [42, 91, 116];
+          const end = [132, 94, 48];
+          const color = start.map((value, channel) => Math.round(value + (end[channel] - value) * progress));
+          context.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]})`;
+          context.fillRect(0, 0, width, height);
+          const scale = Math.min(width / image.width, height / image.height);
+          const frameWidth = image.width * scale;
+          const frameHeight = image.height * scale;
+          context.drawImage(image, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
+        }
+
+        function renderProgress(progress) {
+          openingTitle.style.opacity = String(Math.max(0, 1 - progress / 0.06));
+          const closingProgress = Math.max(0, Math.min(1, (progress - 0.985) / 0.015));
+          closingOverlayWrap.style.opacity = String(closingProgress);
+          closingOverlay.style.transform = `scale(${0.72 + closingProgress * 0.28})`;
+          const index = Math.min(frameCount - 1, Math.round(progress * (frameCount - 1)));
+          if (index === currentFrame) return;
+          const direction = index >= currentFrame ? 1 : -1;
+          currentFrame = index;
+          for (const [queuedIndex, item] of pending) {
+            if (item.active || Math.abs(queuedIndex - index) <= 8) continue;
+            pending.delete(queuedIndex);
+            item.resolve(null);
+          }
+          for (let i = loadQueue.length - 1; i >= 0; i -= 1) {
+            if (pending.get(loadQueue[i].index) !== loadQueue[i]) loadQueue.splice(i, 1);
+          }
+          pumpLoads();
+          if (cache.has(index)) paint(index);
+          else {
+            let nearestIndex = -1;
+            let nearestDistance = Infinity;
+            for (const cachedIndex of cache.keys()) {
+              const distance = Math.abs(cachedIndex - index);
+              if (distance < nearestDistance) {
+                nearestIndex = cachedIndex;
+                nearestDistance = distance;
+              }
+            }
+            if (nearestIndex >= 0) paint(nearestIndex);
+            loadImage(index).then((image) => { if (image && currentFrame === index) paint(index); });
+          }
+          for (let offset = 1; offset <= 4; offset += 1) {
+            const neighbor = index + direction * offset;
+            if (neighbor >= 0 && neighbor < frameCount) void loadImage(neighbor, true);
+          }
+          const behind = index - direction;
+          if (behind >= 0 && behind < frameCount) void loadImage(behind, true);
+        }
+
+        function animateScrub() {
+          const difference = targetProgress - displayProgress;
+          if (Math.abs(difference) < 0.0001) {
+            displayProgress = targetProgress;
+            renderProgress(displayProgress);
+            animationQueued = false;
+            return;
+          }
+          displayProgress += difference * 0.36;
+          renderProgress(displayProgress);
+          requestAnimationFrame(animateScrub);
+        }
+
+        function updateFromScroll() {
+          scrollQueued = false;
+          if (reducedMotion) return;
+          const bounds = track.getBoundingClientRect();
+          const scrollable = Math.max(1, track.offsetHeight - window.innerHeight);
+          targetProgress = Math.min(1, Math.max(0, -bounds.top / scrollable));
+          if (!animationQueued) {
+            animationQueued = true;
+            requestAnimationFrame(animateScrub);
+          }
+        }
+
+        function queueScrollUpdate() {
+          if (scrollQueued) return;
+          scrollQueued = true;
+          requestAnimationFrame(updateFromScroll);
+        }
+
+        async function prepareFrames() {
+          try {
+            await loadImage(0);
+            paint(0);
+            if (reducedMotion) {
+              try {
+                await loadImage(frameCount - 1);
+                currentFrame = frameCount - 1;
+                paint(frameCount - 1);
+              } catch {}
+              closingOverlayWrap.style.opacity = "1";
+              closingOverlay.style.transform = "scale(1)";
+              progressFill.parentElement.remove();
+              return;
+            }
+            loaded = 1;
+            progressFill.style.width = `${(loaded / initialFrameCount) * 100}%`;
+            for (let start = 1; start < initialFrameCount; start += 4) {
+              const batch = Array.from({ length: Math.min(4, initialFrameCount - start) }, (_, offset) => start + offset);
+              await Promise.all(batch.map((index) => loadImage(index)));
+              loaded += batch.length;
+              progressFill.style.width = `${(loaded / initialFrameCount) * 100}%`;
+            }
+            progressFill.parentElement.remove();
+          } catch {
+            progressFill.parentElement.remove();
+          }
+        }
+
+        window.addEventListener("scroll", queueScrollUpdate, { passive: true });
+        window.addEventListener("resize", () => paint(currentFrame), { passive: true });
+        void prepareFrames();
+      })();
+    </script>
+  </body>
+</html>
