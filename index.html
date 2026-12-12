@@ -84,7 +84,7 @@
         function cacheImage(index, image) {
           cache.delete(index);
           cache.set(index, image);
-          while (cache.size > 12) {
+          while (cache.size > 18) {
             const oldest = cache.keys().next().value;
             cache.get(oldest)?.close?.();
             cache.delete(oldest);
@@ -117,7 +117,7 @@
             const distance = Math.abs(a.index - currentFrame) - Math.abs(b.index - currentFrame);
             return distance || Number(a.prefetch) - Number(b.prefetch);
           });
-          while (activeLoads < 3 && loadQueue.length) {
+          while (activeLoads < 6 && loadQueue.length) {
             const item = loadQueue.shift();
             activeLoads += 1;
             item.active = true;
@@ -229,7 +229,7 @@
               loadImage(neededIndex).then((image) => { if (image) paint(currentFrame); });
             }
           }
-          for (let offset = 1; offset <= 6; offset += 1) {
+          for (let offset = 1; offset <= 10; offset += 1) {
             const neighbor = index + direction * offset;
             if (neighbor >= 0 && neighbor < frameCount) void loadImage(neighbor, true);
           }
@@ -292,6 +292,9 @@
               progressFill.style.width = `${(loaded / initialFrameCount) * 100}%`;
             }
             progressFill.parentElement.remove();
+            for (let index = initialFrameCount; index < frameCount; index += 1) {
+              void loadImage(index, true);
+            }
           } catch {
             progressFill.parentElement.remove();
           }

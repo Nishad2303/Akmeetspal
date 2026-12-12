@@ -10,6 +10,7 @@ const frameUrl = (index: number) => `/frames/ezgif-frame-${String(index + 1).pad
 type PendingFrame = {
   index: number;
   prefetch: boolean;
+  active?: boolean;
   controller?: AbortController;
   promise: Promise<ImageBitmap | null>;
   resolve: (bitmap: ImageBitmap | null) => void;
@@ -41,10 +42,11 @@ export default function HomePage() {
       return Number(a.prefetch) - Number(b.prefetch);
     });
 
-    while (activeLoads.current < 3 && queue.current.length) {
+    while (activeLoads.current < 6 && queue.current.length) {
       const item = queue.current.shift();
       if (!item) break;
       activeLoads.current += 1;
+      item.active = true;
       item.controller = new AbortController();
       fetch(frameUrl(item.index), { cache: "force-cache", signal: item.controller.signal })
         .then((response) => {
@@ -58,7 +60,7 @@ export default function HomePage() {
             return;
           }
           cache.current.set(item.index, bitmap);
-          while (cache.current.size > 12) {
+          while (cache.current.size > 18) {
             const oldest = cache.current.keys().next().value;
             if (oldest === undefined) break;
             cache.current.get(oldest)?.close();
@@ -174,9 +176,8 @@ export default function HomePage() {
     const direction = framePosition >= previousPosition ? 1 : -1;
     lastRequestedPair.current = pair;
     for (const [queuedIndex, item] of pending.current) {
-      if (Math.abs(queuedIndex - index) <= 10) continue;
+      if (item.active || Math.abs(queuedIndex - index) <= 10) continue;
       pending.current.delete(queuedIndex);
-      item.controller?.abort();
       item.resolve(null);
     }
     queue.current = queue.current.filter((item) => pending.current.get(item.index) === item);
@@ -186,7 +187,7 @@ export default function HomePage() {
         void loadFrame(neededIndex).then((bitmap) => { if (bitmap) paint(currentFrame.current); });
       }
     }
-    for (let offset = 1; offset <= 6; offset += 1) {
+    for (let offset = 1; offset <= 10; offset += 1) {
       const neighbor = index + direction * offset;
       if (neighbor >= 0 && neighbor < FRAME_COUNT) void loadFrame(neighbor, true);
     }
@@ -224,7 +225,12 @@ export default function HomePage() {
         await Promise.all(batch.map((index) => loadFrame(index)));
         if (!cancelled) setLoaded(start + batch.length);
       }
-      if (!cancelled) setReady(true);
+      if (!cancelled) {
+        setReady(true);
+        for (let index = INITIAL_FRAME_COUNT; index < FRAME_COUNT; index += 1) {
+          void loadFrame(index, true);
+        }
+      }
     };
     void prepare();
     const resize = () => paint(currentFrame.current);
