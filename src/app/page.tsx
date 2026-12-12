@@ -4,7 +4,7 @@ import { motion, useMotionValueEvent, useReducedMotion, useScroll, useSpring, us
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const FRAME_COUNT = 180;
-const INITIAL_FRAME_COUNT = 8;
+const LOAD_BATCH_SIZE = 18;
 const frameUrl = (index: number) => `/frames/ezgif-frame-${String(index + 1).padStart(3, "0")}.webp`;
 
 type PendingFrame = {
@@ -33,6 +33,7 @@ export default function HomePage() {
   const closingScale = useTransform(scrubProgress, [0.985, 1], [0.72, 1]);
   const [loaded, setLoaded] = useState(0);
   const [ready, setReady] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   const pumpQueue = useCallback(() => {
     queue.current.sort((a, b) => {
@@ -197,39 +198,55 @@ export default function HomePage() {
 
   useEffect(() => {
     let cancelled = false;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const unlockScroll = () => { document.body.style.overflow = previousOverflow; };
     const prepare = async () => {
-      const first = await loadFrame(0);
+      const loadRequiredFrame = async (index: number) => {
+        let bitmap = await loadFrame(index);
+        if (!bitmap && !cancelled) {
+          await new Promise((resolve) => window.setTimeout(resolve, 500));
+          bitmap = await loadFrame(index);
+        }
+        return bitmap;
+      };
+      const first = await loadRequiredFrame(0);
       if (cancelled) return;
       if (!first) {
-        setReady(true);
+        setLoadFailed(true);
         return;
       }
       paint(0);
       if (reducedMotion) {
-        const last = await loadFrame(FRAME_COUNT - 1);
+        const last = await loadRequiredFrame(FRAME_COUNT - 1);
         if (!cancelled) {
-          if (last) {
-            currentFrame.current = FRAME_COUNT - 1;
-            lastRequestedPair.current = `${FRAME_COUNT - 1}-${FRAME_COUNT - 1}`;
-            paint(currentFrame.current);
+          if (!last) {
+            setLoadFailed(true);
+            return;
           }
+          currentFrame.current = FRAME_COUNT - 1;
+          lastRequestedPair.current = `${FRAME_COUNT - 1}-${FRAME_COUNT - 1}`;
+          paint(currentFrame.current);
           setLoaded(FRAME_COUNT);
           setReady(true);
+          unlockScroll();
         }
         return;
       }
 
       setLoaded(1);
-      for (let start = 1; start < INITIAL_FRAME_COUNT && !cancelled; start += 4) {
-        const batch = Array.from({ length: Math.min(4, INITIAL_FRAME_COUNT - start) }, (_, offset) => start + offset);
-        await Promise.all(batch.map((index) => loadFrame(index)));
+      for (let start = 1; start < FRAME_COUNT && !cancelled; start += LOAD_BATCH_SIZE) {
+        const batch = Array.from({ length: Math.min(LOAD_BATCH_SIZE, FRAME_COUNT - start) }, (_, offset) => start + offset);
+        const results = await Promise.all(batch.map(loadRequiredFrame));
+        if (results.some((bitmap) => !bitmap)) {
+          if (!cancelled) setLoadFailed(true);
+          return;
+        }
         if (!cancelled) setLoaded(start + batch.length);
       }
       if (!cancelled) {
         setReady(true);
-        for (let index = INITIAL_FRAME_COUNT; index < FRAME_COUNT; index += 1) {
-          void loadFrame(index, true);
-        }
+        unlockScroll();
       }
     };
     void prepare();
@@ -237,6 +254,7 @@ export default function HomePage() {
     window.addEventListener("resize", resize);
     return () => {
       cancelled = true;
+      unlockScroll();
       window.removeEventListener("resize", resize);
       cache.current.forEach((bitmap) => bitmap.close());
       cache.current.clear();
@@ -267,7 +285,15 @@ export default function HomePage() {
               </div>
             </motion.div>
           </motion.div>
-          {!ready && <div className="frame-loader" aria-hidden="true"><span style={{ width: `${Math.round((loaded / INITIAL_FRAME_COUNT) * 100)}%` }} /></div>}
+          {!ready && <div className="frame-loader" role="status" aria-live="polite">
+            <div className="loader-content">
+              <div className="loader-emblem" aria-hidden="true"><span>AP</span></div>
+              <p className="loader-title">{loadFailed ? "Some frames could not load" : "Preparing your invitation"}</p>
+              <div className="loader-progress"><span style={{ width: `${Math.round((loaded / FRAME_COUNT) * 100)}%` }} /></div>
+              <p className="loader-percent">{Math.round((loaded / FRAME_COUNT) * 100)}%</p>
+              {loadFailed && <button className="loader-retry" onClick={() => window.location.reload()}>Try again</button>}
+            </div>
+          </div>}
         </div>
       </section>
     </main>
