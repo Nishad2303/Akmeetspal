@@ -73,6 +73,7 @@
         const pending = new Map();
         const loadQueue = [];
         let currentFrame = 0;
+        let lastRequestedPair = "0-0";
         let loaded = 0;
         let scrollQueued = false;
         let activeLoads = 0;
@@ -141,10 +142,34 @@
           }
         }
 
-        function paint(index) {
-          const image = cache.get(index);
-          if (!image) return;
-          cacheImage(index, image);
+        function paint(framePosition) {
+          const safePosition = Math.max(0, Math.min(frameCount - 1, framePosition));
+          const lowerIndex = Math.floor(safePosition);
+          const upperIndex = Math.ceil(safePosition);
+          const blend = safePosition - lowerIndex;
+          let lower = cache.get(lowerIndex);
+          let upper = cache.get(upperIndex);
+          if (!lower && upper) lower = upper;
+          else if (lower && !upper) upper = lower;
+          else if (!lower && !upper) {
+            let nearestIndex = -1;
+            let nearestDistance = Infinity;
+            for (const cachedIndex of cache.keys()) {
+              const distance = Math.abs(cachedIndex - safePosition);
+              if (distance < nearestDistance) {
+                nearestIndex = cachedIndex;
+                nearestDistance = distance;
+              }
+            }
+            if (nearestIndex < 0) return;
+            lower = cache.get(nearestIndex);
+            upper = lower;
+          }
+          if (!lower || !upper) return;
+          for (const index of new Set([lowerIndex, upperIndex])) {
+            const image = cache.get(index);
+            if (image) cacheImage(index, image);
+          }
           const ratio = Math.min(window.devicePixelRatio || 1, 2);
           const width = Math.round(window.innerWidth * ratio);
           const height = Math.round(window.innerHeight * ratio);
@@ -153,16 +178,25 @@
             canvas.height = height;
           }
 
-          const progress = index / (frameCount - 1);
+          const progress = safePosition / (frameCount - 1);
           const start = [42, 91, 116];
           const end = [132, 94, 48];
           const color = start.map((value, channel) => Math.round(value + (end[channel] - value) * progress));
           context.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]})`;
           context.fillRect(0, 0, width, height);
-          const scale = Math.min(width / image.width, height / image.height);
-          const frameWidth = image.width * scale;
-          const frameHeight = image.height * scale;
-          context.drawImage(image, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
+          const draw = (image, alpha) => {
+            const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+            const frameWidth = image.naturalWidth * scale;
+            const frameHeight = image.naturalHeight * scale;
+            context.globalAlpha = alpha;
+            context.drawImage(image, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
+          };
+          if (lowerIndex === upperIndex || lower === upper) draw(lower, 1);
+          else {
+            draw(lower, 1 - blend);
+            draw(upper, blend);
+          }
+          context.globalAlpha = 1;
         }
 
         function renderProgress(progress) {
@@ -170,12 +204,19 @@
           const closingProgress = Math.max(0, Math.min(1, (progress - 0.985) / 0.015));
           closingOverlayWrap.style.opacity = String(closingProgress);
           closingOverlay.style.transform = `scale(${0.72 + closingProgress * 0.28})`;
-          const index = Math.min(frameCount - 1, Math.round(progress * (frameCount - 1)));
-          if (index === currentFrame) return;
-          const direction = index >= currentFrame ? 1 : -1;
-          currentFrame = index;
+          const framePosition = Math.max(0, Math.min(frameCount - 1, progress * (frameCount - 1)));
+          const index = Math.round(framePosition);
+          const previousPosition = currentFrame;
+          currentFrame = framePosition;
+          paint(framePosition);
+          const lowerIndex = Math.floor(framePosition);
+          const upperIndex = Math.ceil(framePosition);
+          const pair = `${lowerIndex}-${upperIndex}`;
+          if (pair === lastRequestedPair) return;
+          const direction = framePosition >= previousPosition ? 1 : -1;
+          lastRequestedPair = pair;
           for (const [queuedIndex, item] of pending) {
-            if (item.active || Math.abs(queuedIndex - index) <= 8) continue;
+            if (item.active || Math.abs(queuedIndex - index) <= 10) continue;
             pending.delete(queuedIndex);
             item.resolve(null);
           }
@@ -183,25 +224,16 @@
             if (pending.get(loadQueue[i].index) !== loadQueue[i]) loadQueue.splice(i, 1);
           }
           pumpLoads();
-          if (cache.has(index)) paint(index);
-          else {
-            let nearestIndex = -1;
-            let nearestDistance = Infinity;
-            for (const cachedIndex of cache.keys()) {
-              const distance = Math.abs(cachedIndex - index);
-              if (distance < nearestDistance) {
-                nearestIndex = cachedIndex;
-                nearestDistance = distance;
-              }
+          for (const neededIndex of new Set([lowerIndex, upperIndex])) {
+            if (!cache.has(neededIndex)) {
+              loadImage(neededIndex).then((image) => { if (image) paint(currentFrame); });
             }
-            if (nearestIndex >= 0) paint(nearestIndex);
-            loadImage(index).then((image) => { if (image && currentFrame === index) paint(index); });
           }
-          for (let offset = 1; offset <= 4; offset += 1) {
+          for (let offset = 1; offset <= 6; offset += 1) {
             const neighbor = index + direction * offset;
             if (neighbor >= 0 && neighbor < frameCount) void loadImage(neighbor, true);
           }
-          const behind = index - direction;
+          const behind = index - direction * 2;
           if (behind >= 0 && behind < frameCount) void loadImage(behind, true);
         }
 

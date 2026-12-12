@@ -23,6 +23,7 @@ export default function HomePage() {
   const queue = useRef<PendingFrame[]>([]);
   const activeLoads = useRef(0);
   const currentFrame = useRef(0);
+  const lastRequestedPair = useRef("0-0");
   const reducedMotion = useReducedMotion();
   const { scrollYProgress } = useScroll({ target: trackRef, offset: ["start start", "end end"] });
   const scrubProgress = useSpring(scrollYProgress, { stiffness: 180, damping: 32, mass: 0.2, restDelta: 0.0005 });
@@ -92,13 +93,42 @@ export default function HomePage() {
     return promise;
   }, [pumpQueue]);
 
-  const paint = useCallback((index: number) => {
+  const paint = useCallback((framePosition: number) => {
     const canvas = canvasRef.current;
-    const bitmap = cache.current.get(index);
     const context = canvas?.getContext("2d", { alpha: false });
-    if (!canvas || !context || !bitmap) return;
-    cache.current.delete(index);
-    cache.current.set(index, bitmap);
+    if (!canvas || !context) return;
+
+    const safePosition = Math.max(0, Math.min(FRAME_COUNT - 1, framePosition));
+    const lowerIndex = Math.floor(safePosition);
+    const upperIndex = Math.ceil(safePosition);
+    const blend = safePosition - lowerIndex;
+    let lower = cache.current.get(lowerIndex);
+    let upper = cache.current.get(upperIndex);
+    if (!lower && upper) lower = upper;
+    else if (lower && !upper) upper = lower;
+    else if (!lower && !upper) {
+      let nearestIndex = -1;
+      let nearestDistance = Infinity;
+      for (const cachedIndex of cache.current.keys()) {
+        const distance = Math.abs(cachedIndex - safePosition);
+        if (distance < nearestDistance) {
+          nearestIndex = cachedIndex;
+          nearestDistance = distance;
+        }
+      }
+      if (nearestIndex < 0) return;
+      lower = cache.current.get(nearestIndex);
+      upper = lower;
+    }
+    if (!lower || !upper) return;
+
+    for (const index of new Set([lowerIndex, upperIndex])) {
+      const bitmap = cache.current.get(index);
+      if (bitmap) {
+        cache.current.delete(index);
+        cache.current.set(index, bitmap);
+      }
+    }
 
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.round(window.innerWidth * ratio);
@@ -108,52 +138,59 @@ export default function HomePage() {
       canvas.height = height;
     }
 
-    const progress = index / (FRAME_COUNT - 1);
+    const progress = safePosition / (FRAME_COUNT - 1);
     const start = [42, 91, 116];
     const end = [132, 94, 48];
     const color = start.map((value, channel) => Math.round(value + (end[channel] - value) * progress));
     context.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]})`;
     context.fillRect(0, 0, width, height);
 
-    const scale = Math.min(width / bitmap.width, height / bitmap.height);
-    const frameWidth = bitmap.width * scale;
-    const frameHeight = bitmap.height * scale;
-    context.drawImage(bitmap, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
+    const draw = (bitmap: ImageBitmap, alpha: number) => {
+      const scale = Math.min(width / bitmap.width, height / bitmap.height);
+      const frameWidth = bitmap.width * scale;
+      const frameHeight = bitmap.height * scale;
+      context.globalAlpha = alpha;
+      context.drawImage(bitmap, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
+    };
+    if (lowerIndex === upperIndex || lower === upper) draw(lower, 1);
+    else {
+      draw(lower, 1 - blend);
+      draw(upper, blend);
+    }
+    context.globalAlpha = 1;
   }, []);
 
   useMotionValueEvent(scrubProgress, "change", (progress) => {
     if (reducedMotion) return;
-    const index = Math.min(FRAME_COUNT - 1, Math.round(progress * (FRAME_COUNT - 1)));
-    if (index === currentFrame.current) return;
-    const direction = index >= currentFrame.current ? 1 : -1;
-    currentFrame.current = index;
+    const framePosition = Math.max(0, Math.min(FRAME_COUNT - 1, progress * (FRAME_COUNT - 1)));
+    const index = Math.round(framePosition);
+    const previousPosition = currentFrame.current;
+    currentFrame.current = framePosition;
+    paint(framePosition);
+    const lowerIndex = Math.floor(framePosition);
+    const upperIndex = Math.ceil(framePosition);
+    const pair = `${lowerIndex}-${upperIndex}`;
+    if (pair === lastRequestedPair.current) return;
+    const direction = framePosition >= previousPosition ? 1 : -1;
+    lastRequestedPair.current = pair;
     for (const [queuedIndex, item] of pending.current) {
-      if (Math.abs(queuedIndex - index) <= 8) continue;
+      if (Math.abs(queuedIndex - index) <= 10) continue;
       pending.current.delete(queuedIndex);
       item.controller?.abort();
       item.resolve(null);
     }
     queue.current = queue.current.filter((item) => pending.current.get(item.index) === item);
     pumpQueue();
-    if (cache.current.has(index)) paint(index);
-    else {
-      let nearestIndex = -1;
-      let nearestDistance = Infinity;
-      for (const cachedIndex of cache.current.keys()) {
-        const distance = Math.abs(cachedIndex - index);
-        if (distance < nearestDistance) {
-          nearestIndex = cachedIndex;
-          nearestDistance = distance;
-        }
+    for (const neededIndex of new Set([lowerIndex, upperIndex])) {
+      if (!cache.current.has(neededIndex)) {
+        void loadFrame(neededIndex).then((bitmap) => { if (bitmap) paint(currentFrame.current); });
       }
-      if (nearestIndex >= 0) paint(nearestIndex);
-      void loadFrame(index).then((bitmap) => { if (bitmap && currentFrame.current === index) paint(index); });
     }
-    for (let offset = 1; offset <= 4; offset += 1) {
+    for (let offset = 1; offset <= 6; offset += 1) {
       const neighbor = index + direction * offset;
       if (neighbor >= 0 && neighbor < FRAME_COUNT) void loadFrame(neighbor, true);
     }
-    const behind = index - direction;
+    const behind = index - direction * 2;
     if (behind >= 0 && behind < FRAME_COUNT) void loadFrame(behind, true);
   });
 
@@ -172,7 +209,8 @@ export default function HomePage() {
         if (!cancelled) {
           if (last) {
             currentFrame.current = FRAME_COUNT - 1;
-            paint(FRAME_COUNT - 1);
+            lastRequestedPair.current = `${FRAME_COUNT - 1}-${FRAME_COUNT - 1}`;
+            paint(currentFrame.current);
           }
           setLoaded(FRAME_COUNT);
           setReady(true);
