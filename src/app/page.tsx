@@ -34,6 +34,21 @@ export default function HomePage() {
   const [loaded, setLoaded] = useState(0);
   const [ready, setReady] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [entered, setEntered] = useState(false);
+  const [leavingLoader, setLeavingLoader] = useState(false);
+
+  const enterInvitation = useCallback(() => {
+    if (!ready || leavingLoader) return;
+    setLeavingLoader(true);
+    window.setTimeout(() => setEntered(true), 850);
+  }, [ready, leavingLoader]);
+
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    if (!entered) document.body.style.overflow = "hidden";
+    else document.body.style.overflow = previousOverflow;
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [entered]);
 
   const pumpQueue = useCallback(() => {
     queue.current.sort((a, b) => {
@@ -119,7 +134,7 @@ export default function HomePage() {
           nearestDistance = distance;
         }
       }
-      if (nearestIndex < 0) return;
+      if (nearestIndex < 0 || nearestDistance > 4) return;
       lower = cache.current.get(nearestIndex);
       upper = lower;
     }
@@ -198,9 +213,6 @@ export default function HomePage() {
 
   useEffect(() => {
     let cancelled = false;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const unlockScroll = () => { document.body.style.overflow = previousOverflow; };
     const prepare = async () => {
       const loadRequiredFrame = async (index: number) => {
         let bitmap = await loadFrame(index);
@@ -229,7 +241,6 @@ export default function HomePage() {
           paint(currentFrame.current);
           setLoaded(FRAME_COUNT);
           setReady(true);
-          unlockScroll();
         }
         return;
       }
@@ -245,8 +256,15 @@ export default function HomePage() {
         if (!cancelled) setLoaded(start + batch.length);
       }
       if (!cancelled) {
+        const openingFrames = Array.from({ length: LOAD_BATCH_SIZE }, (_, index) => index);
+        const openingResults = await Promise.all(openingFrames.map(loadRequiredFrame));
+        if (openingResults.some((bitmap) => !bitmap)) {
+          setLoadFailed(true);
+          return;
+        }
+      }
+      if (!cancelled) {
         setReady(true);
-        unlockScroll();
       }
     };
     void prepare();
@@ -254,7 +272,6 @@ export default function HomePage() {
     window.addEventListener("resize", resize);
     return () => {
       cancelled = true;
-      unlockScroll();
       window.removeEventListener("resize", resize);
       cache.current.forEach((bitmap) => bitmap.close());
       cache.current.clear();
@@ -285,12 +302,28 @@ export default function HomePage() {
               </div>
             </motion.div>
           </motion.div>
-          {!ready && <div className="frame-loader" role="status" aria-live="polite">
+          {!entered && <div
+            className={`frame-loader${leavingLoader ? " is-leaving" : ""}`}
+            role={ready ? "button" : "status"}
+            aria-live="polite"
+            aria-label={ready ? "Tap to begin the wedding invitation" : "Loading the wedding invitation"}
+            tabIndex={ready ? 0 : -1}
+            onClick={enterInvitation}
+            onKeyDown={(event) => {
+              if (ready && (event.key === "Enter" || event.key === " ")) {
+                event.preventDefault();
+                enterInvitation();
+              }
+            }}
+          >
             <div className="loader-content">
-              <div className="loader-emblem" aria-hidden="true"><span>AP</span></div>
-              <p className="loader-title">{loadFailed ? "Some frames could not load" : "Preparing your invitation"}</p>
+              <div className="loader-art-wipe" style={{ clipPath: `inset(${100 - (loaded / FRAME_COUNT) * 100}% 0 0 0)` }}>
+                <img src="/invitation-loader.jpg" alt="Akshay and Pallavi's illustrated wedding invitation" className="loader-art" />
+              </div>
+              <p className="loader-title">{loadFailed ? "Some frames could not load" : ready ? "Your invitation is ready" : "Preparing your invitation"}</p>
               <div className="loader-progress"><span style={{ width: `${Math.round((loaded / FRAME_COUNT) * 100)}%` }} /></div>
               <p className="loader-percent">{Math.round((loaded / FRAME_COUNT) * 100)}%</p>
+              {ready && !loadFailed && <p className="loader-tap-prompt">Tap anywhere to begin</p>}
               {loadFailed && <button className="loader-retry" onClick={() => window.location.reload()}>Try again</button>}
             </div>
           </div>}
