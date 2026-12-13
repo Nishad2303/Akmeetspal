@@ -318,7 +318,7 @@ export default function HomePage() {
           >
             <div className="loader-content">
               <div className="loader-art-wipe" style={{ clipPath: `inset(${100 - (loaded / FRAME_COUNT) * 100}% 0 0 0)` }}>
-                <img src="/invitation-loader.jpg" alt="Akshay and Pallavi's illustrated wedding invitation" className="loader-art" />
+                <img src="/invitation-loader.webp" alt="Akshay and Pallavi's illustrated wedding invitation" className="loader-art" />
               </div>
               <p className="loader-title">{loadFailed ? "Some frames could not load" : ready ? "Your invitation is ready" : "Preparing your invitation"}</p>
               <div className="loader-progress"><span style={{ width: `${Math.round((loaded / FRAME_COUNT) * 100)}%` }} /></div>
