@@ -29,10 +29,7 @@ body { overflow-x: hidden; }
 .loader-content { width: min(100%, 400px); margin: auto; }
 .loader-art-wipe { width: min(86vw, 380px, 55svh); aspect-ratio: 3 / 4; max-height: 59svh; overflow: hidden; margin: 0 auto 18px; transition: clip-path 240ms ease-out; }
 .loader-art { display: block; width: 100%; height: 100%; object-fit: contain; }
-.loader-title { margin: 0 0 14px; color: #705126; font: 500 clamp(15px, 4vw, 18px)/1.35 Georgia, serif; }
-.loader-progress { width: min(100%, 280px); height: 2px; overflow: hidden; margin: 0 auto; background: rgba(112,81,38,.2); }
-.loader-progress span { display: block; height: 100%; background: linear-gradient(90deg, #b98228, #e3bd69); transition: width 220ms ease-out; }
-.loader-percent { margin: 8px 0 0; color: #97763f; font: 400 12px/1.4 Georgia, serif; font-variant-numeric: tabular-nums; }
+.loader-title { margin: 18px 0 0; color: #705126; font: 500 clamp(16px, 4.2vw, 19px)/1.35 Georgia, serif; }
 .loader-tap-prompt { margin: 18px 0 0; color: #856327; font: italic 400 15px/1.3 Georgia, serif; animation: loader-prompt 1.8s ease-in-out infinite; }
 .loader-retry { margin-top: 18px; padding: 10px 18px; border: 1px solid rgba(166,119,39,.56); border-radius: 999px; background: rgba(241,199,101,.12); color: #65491f; font: 400 14px/1.2 Georgia, serif; }
 @keyframes loader-prompt { 50% { opacity: .55; } }
@@ -41,7 +38,6 @@ body { overflow-x: hidden; }
   .loader-tap-prompt { animation: none; }
   .frame-loader { transition-duration: 1ms; }
   .loader-art-wipe { transition: none; }
-  .loader-progress span { transition: none; }
 }
 
 @media (max-width: 700px) {

@@ -34,14 +34,11 @@
       .loader-content { width: min(100%,400px); margin: auto; }
       .loader-art-wipe { width: min(86vw,380px,55svh); aspect-ratio: 3/4; max-height: 59svh; overflow: hidden; margin: 0 auto 18px; transition: clip-path 240ms ease-out; }
       .loader-art { display: block; width: 100%; height: 100%; object-fit: contain; }
-      .loader-title { margin: 0 0 14px; color: #705126; font: 500 clamp(15px,4vw,18px)/1.35 Georgia,serif; }
-      .loader-track { width: min(100%,280px); height: 2px; overflow: hidden; margin: 0 auto; background: rgba(112,81,38,.2); }
-      .loader-track span { display: block; width: 0; height: 100%; background: linear-gradient(90deg,#b98228,#e3bd69); transition: width 220ms ease-out; }
-      .loader-percent { margin: 8px 0 0; color: #97763f; font: 400 12px/1.4 Georgia,serif; font-variant-numeric: tabular-nums; }
+      .loader-title { margin: 18px 0 0; color: #705126; font: 500 clamp(16px,4.2vw,19px)/1.35 Georgia,serif; }
       .loader-tap-prompt { margin: 18px 0 0; color: #856327; font: italic 400 15px/1.3 Georgia,serif; animation: loader-prompt 1.8s ease-in-out infinite; }
       .loader-retry { margin-top: 18px; padding: 10px 18px; border: 1px solid rgba(166,119,39,.56); border-radius: 999px; background: rgba(241,199,101,.12); color: #65491f; font: 400 14px/1.2 Georgia,serif; }
       @keyframes loader-prompt { 50% { opacity: .55; } }
-      @media (prefers-reduced-motion: reduce) { .loader-tap-prompt { animation: none; } .progress,.loader-art-wipe,.loader-track span { transition: none; } }
+      @media (prefers-reduced-motion: reduce) { .loader-tap-prompt { animation: none; } .progress,.loader-art-wipe { transition: none; } }
       @media (max-width: 700px) { .opening-title { top: clamp(48px,11svh,90px); font-size: clamp(27px,7.2vw,36px); } }
       @media (prefers-reduced-motion: reduce) {
         .scroll-track { height: 100svh; }
@@ -70,9 +67,7 @@
               <div class="loader-art-wipe" id="loader-art-wipe" style="clip-path:inset(100% 0 0 0)">
                 <img src="public/invitation-loader.webp" class="loader-art" alt="Akshay and Pallavi's illustrated wedding invitation" />
               </div>
-              <p class="loader-title" id="loader-title">Preparing your invitation</p>
-              <div class="loader-track"><span id="progress-fill"></span></div>
-              <p class="loader-percent" id="progress-label">0%</p>
+              <p class="loader-title" id="loader-title" hidden></p>
               <p class="loader-tap-prompt" id="loader-tap-prompt" hidden>Tap anywhere to begin</p>
               <button class="loader-retry" id="loader-retry" hidden onclick="window.location.reload()">Try again</button>
             </div>
@@ -87,8 +82,6 @@
         const track = document.getElementById("scroll-track");
         const canvas = document.getElementById("scene-canvas");
         const context = canvas.getContext("2d", { alpha: false });
-        const progressFill = document.getElementById("progress-fill");
-        const progressLabel = document.getElementById("progress-label");
         const progressOverlay = document.getElementById("progress-overlay");
         const loaderArtWipe = document.getElementById("loader-art-wipe");
         const loaderTapPrompt = document.getElementById("loader-tap-prompt");
@@ -117,9 +110,6 @@
         function updateLoadingProgress(count) {
           loaded = count;
           const fraction = Math.min(1, loaded / frameCount);
-          const percent = Math.round(fraction * 100);
-          progressFill.style.width = `${percent}%`;
-          progressLabel.textContent = `${percent}%`;
           loaderArtWipe.style.clipPath = `inset(${100 - fraction * 100}% 0 0 0)`;
         }
 
@@ -202,34 +192,10 @@
           }
         }
 
-        function paint(framePosition) {
-          const safePosition = Math.max(0, Math.min(frameCount - 1, framePosition));
-          const lowerIndex = Math.floor(safePosition);
-          const upperIndex = Math.ceil(safePosition);
-          const blend = safePosition - lowerIndex;
-          let lower = cache.get(lowerIndex);
-          let upper = cache.get(upperIndex);
-          if (!lower && upper) lower = upper;
-          else if (lower && !upper) upper = lower;
-          else if (!lower && !upper) {
-            let nearestIndex = -1;
-            let nearestDistance = Infinity;
-            for (const cachedIndex of cache.keys()) {
-              const distance = Math.abs(cachedIndex - safePosition);
-              if (distance < nearestDistance) {
-                nearestIndex = cachedIndex;
-                nearestDistance = distance;
-              }
-            }
-            if (nearestIndex < 0 || nearestDistance > 4) return;
-            lower = cache.get(nearestIndex);
-            upper = lower;
-          }
-          if (!lower || !upper) return;
-          for (const index of new Set([lowerIndex, upperIndex])) {
-            const image = cache.get(index);
-            if (image) cacheImage(index, image);
-          }
+        function paint(index) {
+          const image = cache.get(index);
+          if (!image) return;
+          cacheImage(index, image);
           const ratio = Math.min(window.devicePixelRatio || 1, 2);
           const width = Math.round(window.innerWidth * ratio);
           const height = Math.round(window.innerHeight * ratio);
@@ -238,25 +204,16 @@
             canvas.height = height;
           }
 
-          const progress = safePosition / (frameCount - 1);
+          const progress = index / (frameCount - 1);
           const start = [42, 91, 116];
           const end = [132, 94, 48];
           const color = start.map((value, channel) => Math.round(value + (end[channel] - value) * progress));
           context.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]})`;
           context.fillRect(0, 0, width, height);
-          const draw = (image, alpha) => {
-            const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
-            const frameWidth = image.naturalWidth * scale;
-            const frameHeight = image.naturalHeight * scale;
-            context.globalAlpha = alpha;
-            context.drawImage(image, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
-          };
-          if (lowerIndex === upperIndex || lower === upper) draw(lower, 1);
-          else {
-            draw(lower, 1 - blend);
-            draw(upper, blend);
-          }
-          context.globalAlpha = 1;
+          const scale = Math.min(width / image.naturalWidth, height / image.naturalHeight);
+          const frameWidth = image.naturalWidth * scale;
+          const frameHeight = image.naturalHeight * scale;
+          context.drawImage(image, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
         }
 
         function renderProgress(progress) {
@@ -264,16 +221,13 @@
           const closingProgress = Math.max(0, Math.min(1, (progress - 0.985) / 0.015));
           closingOverlayWrap.style.opacity = String(closingProgress);
           closingOverlay.style.transform = `scale(${0.72 + closingProgress * 0.28})`;
-          const framePosition = Math.max(0, Math.min(frameCount - 1, progress * (frameCount - 1)));
-          const index = Math.round(framePosition);
-          const previousPosition = currentFrame;
-          currentFrame = framePosition;
-          paint(framePosition);
-          const lowerIndex = Math.floor(framePosition);
-          const upperIndex = Math.ceil(framePosition);
-          const pair = `${lowerIndex}-${upperIndex}`;
+          const index = Math.min(frameCount - 1, Math.round(progress * (frameCount - 1)));
+          const previousIndex = currentFrame;
+          currentFrame = index;
+          paint(index);
+          const pair = `${index}-${index}`;
           if (pair === lastRequestedPair) return;
-          const direction = framePosition >= previousPosition ? 1 : -1;
+          const direction = index >= previousIndex ? 1 : -1;
           lastRequestedPair = pair;
           for (const [queuedIndex, item] of pending) {
             if (item.active || Math.abs(queuedIndex - index) <= 10) continue;
@@ -284,10 +238,8 @@
             if (pending.get(loadQueue[i].index) !== loadQueue[i]) loadQueue.splice(i, 1);
           }
           pumpLoads();
-          for (const neededIndex of new Set([lowerIndex, upperIndex])) {
-            if (!cache.has(neededIndex)) {
-              loadImage(neededIndex).then((image) => { if (image) paint(currentFrame); });
-            }
+          if (!cache.has(index)) {
+            loadImage(index).then((image) => { if (image && currentFrame === index) paint(index); });
           }
           for (let offset = 1; offset <= 10; offset += 1) {
             const neighbor = index + direction * offset;
@@ -351,6 +303,7 @@
               updateLoadingProgress(frameCount);
               framesReady = true;
               loaderTitle.textContent = "Your invitation is ready";
+              loaderTitle.hidden = false;
               loaderTapPrompt.hidden = false;
               progressOverlay.setAttribute("role", "button");
               progressOverlay.setAttribute("tabindex", "0");
@@ -369,11 +322,13 @@
             updateLoadingProgress(frameCount);
             framesReady = true;
             loaderTitle.textContent = "Your invitation is ready";
+            loaderTitle.hidden = false;
             loaderTapPrompt.hidden = false;
             progressOverlay.setAttribute("role", "button");
             progressOverlay.setAttribute("tabindex", "0");
           } catch {
             loaderTitle.textContent = "Frames could not load. Check your connection.";
+            loaderTitle.hidden = false;
             loaderRetry.hidden = false;
           }
         }

@@ -111,42 +111,13 @@ export default function HomePage() {
     return promise;
   }, [pumpQueue]);
 
-  const paint = useCallback((framePosition: number) => {
+  const paint = useCallback((index: number) => {
     const canvas = canvasRef.current;
+    const bitmap = cache.current.get(index);
     const context = canvas?.getContext("2d", { alpha: false });
-    if (!canvas || !context) return;
-
-    const safePosition = Math.max(0, Math.min(FRAME_COUNT - 1, framePosition));
-    const lowerIndex = Math.floor(safePosition);
-    const upperIndex = Math.ceil(safePosition);
-    const blend = safePosition - lowerIndex;
-    let lower = cache.current.get(lowerIndex);
-    let upper = cache.current.get(upperIndex);
-    if (!lower && upper) lower = upper;
-    else if (lower && !upper) upper = lower;
-    else if (!lower && !upper) {
-      let nearestIndex = -1;
-      let nearestDistance = Infinity;
-      for (const cachedIndex of cache.current.keys()) {
-        const distance = Math.abs(cachedIndex - safePosition);
-        if (distance < nearestDistance) {
-          nearestIndex = cachedIndex;
-          nearestDistance = distance;
-        }
-      }
-      if (nearestIndex < 0 || nearestDistance > 4) return;
-      lower = cache.current.get(nearestIndex);
-      upper = lower;
-    }
-    if (!lower || !upper) return;
-
-    for (const index of new Set([lowerIndex, upperIndex])) {
-      const bitmap = cache.current.get(index);
-      if (bitmap) {
-        cache.current.delete(index);
-        cache.current.set(index, bitmap);
-      }
-    }
+    if (!canvas || !context || !bitmap) return;
+    cache.current.delete(index);
+    cache.current.set(index, bitmap);
 
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const width = Math.round(window.innerWidth * ratio);
@@ -156,40 +127,28 @@ export default function HomePage() {
       canvas.height = height;
     }
 
-    const progress = safePosition / (FRAME_COUNT - 1);
+    const progress = index / (FRAME_COUNT - 1);
     const start = [42, 91, 116];
     const end = [132, 94, 48];
     const color = start.map((value, channel) => Math.round(value + (end[channel] - value) * progress));
     context.fillStyle = `rgb(${color[0]} ${color[1]} ${color[2]})`;
     context.fillRect(0, 0, width, height);
 
-    const draw = (bitmap: ImageBitmap, alpha: number) => {
-      const scale = Math.min(width / bitmap.width, height / bitmap.height);
-      const frameWidth = bitmap.width * scale;
-      const frameHeight = bitmap.height * scale;
-      context.globalAlpha = alpha;
-      context.drawImage(bitmap, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
-    };
-    if (lowerIndex === upperIndex || lower === upper) draw(lower, 1);
-    else {
-      draw(lower, 1 - blend);
-      draw(upper, blend);
-    }
-    context.globalAlpha = 1;
+    const scale = Math.min(width / bitmap.width, height / bitmap.height);
+    const frameWidth = bitmap.width * scale;
+    const frameHeight = bitmap.height * scale;
+    context.drawImage(bitmap, (width - frameWidth) / 2, (height - frameHeight) / 2, frameWidth, frameHeight);
   }, []);
 
   useMotionValueEvent(scrubProgress, "change", (progress) => {
     if (reducedMotion) return;
-    const framePosition = Math.max(0, Math.min(FRAME_COUNT - 1, progress * (FRAME_COUNT - 1)));
-    const index = Math.round(framePosition);
-    const previousPosition = currentFrame.current;
-    currentFrame.current = framePosition;
-    paint(framePosition);
-    const lowerIndex = Math.floor(framePosition);
-    const upperIndex = Math.ceil(framePosition);
-    const pair = `${lowerIndex}-${upperIndex}`;
+    const index = Math.min(FRAME_COUNT - 1, Math.round(progress * (FRAME_COUNT - 1)));
+    const previousIndex = currentFrame.current;
+    currentFrame.current = index;
+    paint(index);
+    const pair = `${index}-${index}`;
     if (pair === lastRequestedPair.current) return;
-    const direction = framePosition >= previousPosition ? 1 : -1;
+    const direction = index >= previousIndex ? 1 : -1;
     lastRequestedPair.current = pair;
     for (const [queuedIndex, item] of pending.current) {
       if (item.active || Math.abs(queuedIndex - index) <= 10) continue;
@@ -198,10 +157,8 @@ export default function HomePage() {
     }
     queue.current = queue.current.filter((item) => pending.current.get(item.index) === item);
     pumpQueue();
-    for (const neededIndex of new Set([lowerIndex, upperIndex])) {
-      if (!cache.current.has(neededIndex)) {
-        void loadFrame(neededIndex).then((bitmap) => { if (bitmap) paint(currentFrame.current); });
-      }
+    if (!cache.current.has(index)) {
+      void loadFrame(index).then((bitmap) => { if (bitmap && currentFrame.current === index) paint(index); });
     }
     for (let offset = 1; offset <= 10; offset += 1) {
       const neighbor = index + direction * offset;
@@ -320,9 +277,7 @@ export default function HomePage() {
               <div className="loader-art-wipe" style={{ clipPath: `inset(${100 - (loaded / FRAME_COUNT) * 100}% 0 0 0)` }}>
                 <img src="/invitation-loader.webp" alt="Akshay and Pallavi's illustrated wedding invitation" className="loader-art" />
               </div>
-              <p className="loader-title">{loadFailed ? "Some frames could not load" : ready ? "Your invitation is ready" : "Preparing your invitation"}</p>
-              <div className="loader-progress"><span style={{ width: `${Math.round((loaded / FRAME_COUNT) * 100)}%` }} /></div>
-              <p className="loader-percent">{Math.round((loaded / FRAME_COUNT) * 100)}%</p>
+              {(ready || loadFailed) && <p className="loader-title">{loadFailed ? "Some frames could not load" : "Your invitation is ready"}</p>}
               {ready && !loadFailed && <p className="loader-tap-prompt">Tap anywhere to begin</p>}
               {loadFailed && <button className="loader-retry" onClick={() => window.location.reload()}>Try again</button>}
             </div>
